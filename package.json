@@ -1,0 +1,11 @@
+{
+  "name": "pokedex-party",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pokédex di prima generazione per una caccia al tesoro con tag NFC",
+  "main": "server/index.js",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --experimental-sqlite --disable-warning=ExperimentalWarning server/index.js"
+  }
+}

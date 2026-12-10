@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e3350d">
+  <meta name="referrer" content="no-referrer">
+  <title>Pokémon selvatico!</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="dex-header">
+    <div class="lens"></div>
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div>
+      <h1>Incontro</h1>
+      <div class="sub" id="who"></div>
+    </div>
+    <div class="spacer"></div>
+    <a href="/">Pokédex</a>
+  </header>
+
+  <main id="app"><div class="card empty">Caricamento…</div></main>
+
+  <script src="/static/common.js"></script>
+  <script>
+  const app = document.getElementById('app');
+  // /c/<codice tag> = Pokémon trovato · /s/<id> = sfida ricevuta da un altro giocatore
+  const [, kind, ref] = location.pathname.split('/').map(decodeURIComponent);
+  let challengeId = kind === 's' ? ref : null;
+  let shown = '';      // stato mostrato, per ridisegnare solo quando cambia
+  let busy = false;    // animazione o richiesta in corso: niente aggiornamenti
+  let live = null;
+
+  const fetchView = () => challengeId
+    ? api('/api/challenge/' + encodeURIComponent(challengeId))
+    : api('/api/encounter/' + encodeURIComponent(ref));
+
+  async function start() {
+    try {
+      const me = await api('/api/me');
+      document.getElementById('who').textContent = 'Allenatore ' + me.player.name;
+      show(await fetchView());
+      if (!live) live = liveUpdates('/api/stream', () => refresh(), 10000);
+    } catch (e) {
+      if (e.status === 401) {
+        renderLogin(app, () => start(), kind === 's'
+          ? 'Ti è arrivata una sfida! Prima entra come allenatore.'
+          : 'Hai trovato un Pokémon! Prima registrati come allenatore.');
+      } else {
+        app.innerHTML = `<div class="card empty"><p>${esc(e.message)}</p><a class="btn" href="/">Vai al Pokédex</a></div>`;
+      }
+    }
+  }
+
+  async function refresh() {
+    if (busy) return;
+    try { show(await fetchView()); } catch {}
+  }
+
+  function show(enc) {
+    if (enc.challengeId) challengeId = enc.challengeId; // da qui in poi seguo la mia sfida
+    const key = [enc.state, enc.ahead, enc.current && enc.current.player, enc.current && enc.current.pokemon, enc.waiting, enc.holder].join('|');
+    if (key === shown) return;
+    const wasQueued = shown.startsWith('queued') || shown.startsWith('closed');
+    shown = key;
+    if (enc.state === 'active' && wasQueued) {
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      toast('Tocca a te! 🎯', 'ok');
+    }
+    render(enc);
+  }
+
+  function scene(p, withBall) {
+    return `<div class="scene" id="scene">
+      <img class="wild" id="wild" src="${artwork(p.id)}" alt="${esc(p.name)}">
+      ${withBall ? `<div class="ball" id="ball">${POKEBALL_SVG}</div>` : ''}
+    </div>`;
+  }
+
+  function passedNote(enc) {
+    return enc.origin === 'passed'
+      ? `<div class="dialog">📨 <b>${esc(enc.from || 'Un allenatore')}</b> non ce l'ha fatta: la sfida di <b>${esc(enc.pokemon.name)}</b> ora è tua!</div>`
+      : '';
+  }
+
+  function render(enc) {
+    const p = enc.pokemon;
+    const messages = {
+      mine: `Hai catturato <b>${esc(p.name)}</b>! È nel tuo Pokédex.`,
+      taken: `Troppo tardi! <b>${esc(p.name)}</b> è già stato catturato da <b>${esc(enc.owner)}</b>.`,
+      inactive: `Questo Pokémon non è in gioco.`,
+      finished: `🏆 La caccia è finita! <b>${esc(p.name)}</b> resterà libero… per questa volta.`,
+      closed: enc.challengeId
+        ? `La caccia è chiusa in questo momento: la tua sfida per <b>${esc(p.name)}</b> è in pausa e ripartirà quando riapre.`
+        : `Un <b>${esc(p.name)}</b> selvatico ti osserva… ma la caccia è chiusa in questo momento. Riprova più tardi!`,
+      busy: `<b>${esc(enc.holder)}</b> sta già affrontando la sfida di <b>${esc(p.name)}</b>. Se non ce la fa, potrebbe toccare a qualcun altro…`,
+      lost: `Non ce l'hai fatta: <b>${esc(p.name)}</b> è scappato.`,
+      left: `Hai rinunciato alla sfida di <b>${esc(p.name)}</b>.`,
+      cancelled: `L'admin ha annullato la tua sfida per <b>${esc(p.name)}</b>.`,
+    };
+
+    if (enc.state === 'available') {
+      app.innerHTML = `
+        ${scene(p, false)}
+        <div class="dialog">Un <b>${esc(p.name)}</b> selvatico è apparso! ${typeBadges(p.types)}</div>
+        <div class="catch-actions">
+          <button class="btn primary block" id="accept">Affronta la sfida</button>
+          <a class="btn ghost block" href="/">Scappa</a>
+        </div>
+        <p class="hint" style="text-align:center;margin-top:14px">
+          Si gioca una sfida alla volta.
+          ${enc.waiting ? `Prima di te ${enc.waiting === 1 ? 'c\'è 1 sfida' : `ci sono ${enc.waiting} sfide`}: vedrai la tua quando sarà il tuo turno.` : 'Ora non c\'è nessuno in coda: la vedrai subito.'}
+        </p>`;
+      document.getElementById('accept').onclick = accept;
+      return;
+    }
+
+    if (enc.state === 'queued') {
+      const c = enc.current;
+      app.innerHTML = `
+        ${scene(p, false)}
+        ${passedNote(enc)}
+        <div class="dialog queue-box">
+          <div class="pos">${enc.ahead}</div>
+          <p>${enc.ahead === 1 ? 'sfida prima della tua' : 'sfide prima della tua'}</p>
+          ${c ? `<p class="now">In corso ora: <b>${esc(c.player)}</b> contro <b>${esc(c.pokemon)}</b></p>` : ''}
+        </div>
+        <p class="hint" style="text-align:center;margin-top:14px">
+          La tua sfida apparirà qui quando sarà il tuo turno: puoi tenere aperta questa pagina
+          o tornare al Pokédex, la ritrovi lì.
+        </p>
+        <div class="catch-actions">
+          <a class="btn block" href="/">Vai al Pokédex</a>
+          <button class="btn ghost block" id="leave">Rinuncia</button>
+        </div>`;
+      document.getElementById('leave').onclick = () => confirmLeave(enc);
+      return;
+    }
+
+    if (enc.state !== 'active') {
+      app.innerHTML = `
+        ${scene(p, false)}
+        <div class="dialog">${messages[enc.state] || ''}</div>
+        <div class="catch-actions">
+          <a class="btn" href="/">Vai al Pokédex</a>
+        </div>`;
+      return;
+    }
+
+    app.innerHTML = `
+      ${scene(p, true)}
+      ${passedNote(enc)}
+      <div class="dialog">${enc.origin === 'passed' ? 'Tocca a te!' : `Un <b>${esc(p.name)}</b> selvatico è apparso!`} ${typeBadges(p.types)}</div>
+      <div class="dialog challenge">
+        <h3>La tua sfida</h3>
+        <p>${esc(enc.challenge || 'Nessuna sfida: cattura libera!')}</p>
+      </div>
+      <div class="catch-actions">
+        <button class="btn primary block" id="throw">Sfida superata · Lancia la Poké Ball!</button>
+        <button class="btn ghost block" id="fail">Non ce l'ho fatta</button>
+      </div>
+      <p class="hint" style="text-align:center;margin-top:14px">
+        Finché non premi uno dei due pulsanti le altre sfide sono in pausa.
+        Se non ce la fai, la sfida passa a un altro allenatore. L'admin può annullare le catture non valide.
+      </p>`;
+
+    document.getElementById('throw').onclick = () => confirmCatch(p);
+    document.getElementById('fail').onclick = () => confirmFail(p);
+  }
+
+  async function accept() {
+    const btn = document.getElementById('accept');
+    btn.disabled = true;
+    try {
+      show(await api('/api/encounter/' + encodeURIComponent(ref) + '/accept', { method: 'POST' }));
+    } catch (e) {
+      toast(e.message, 'err');
+      shown = '';
+      refresh();
+    }
+  }
+
+  function modal(html, onYes) {
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = `<div class="card">${html}</div>`;
+    m.onclick = (e) => {
+      const a = e.target.dataset && e.target.dataset.a;
+      if (e.target === m || a === 'no') m.remove();
+      if (a === 'yes') { m.remove(); onYes(); }
+    };
+    document.body.appendChild(m);
+  }
+
+  function confirmLeave(enc) {
+    modal(`
+      <h3 style="font-size:22px">Rinunciare alla sfida?</h3>
+      <p class="muted">${enc.origin === 'passed'
+        ? 'La sfida passerà a un altro allenatore.'
+        : `${esc(enc.pokemon.name)} tornerà libero e potrà trovarlo qualcun altro.`}</p>
+      <div class="actions">
+        <button class="btn" data-a="no">Resto in coda</button>
+        <button class="btn danger" data-a="yes">Rinuncia</button>
+      </div>`, async () => {
+      try {
+        await api(`/api/challenge/${challengeId}/leave`, { method: 'POST' });
+        shown = '';
+        refresh();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  function confirmCatch(p) {
+    modal(`
+      <div style="width:64px;margin:0 auto 10px">${POKEBALL_SVG}</div>
+      <h3 style="font-size:22px">Hai davvero superato la sfida?</h3>
+      <p class="muted">Se confermi, ${esc(p.name)} sarà tuo e nessun altro potrà catturarlo.</p>
+      <div class="actions">
+        <button class="btn" data-a="no">Non ancora</button>
+        <button class="btn primary" data-a="yes">Sì, cattura!</button>
+      </div>`, () => doCatch(p));
+  }
+
+  function confirmFail(p) {
+    modal(`
+      <h3 style="font-size:22px">Non ce l'hai fatta?</h3>
+      <p class="muted">${esc(p.name)} scapperà e la sfida passerà a un altro allenatore scelto a caso.</p>
+      <div class="actions">
+        <button class="btn" data-a="no">Indietro</button>
+        <button class="btn danger" data-a="yes">Sì, ho perso</button>
+      </div>`, () => doFail(p));
+  }
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function doFail(p) {
+    busy = true;
+    document.querySelectorAll('.catch-actions button').forEach((b) => b.disabled = true);
+    try {
+      const r = await api(`/api/challenge/${challengeId}/lose`, { method: 'POST' });
+      document.getElementById('ball')?.remove();
+      document.getElementById('wild').classList.add('fled');
+      document.querySelectorAll('.dialog').forEach((d) => d.remove());
+      document.querySelector('.hint')?.remove();
+      document.getElementById('scene').insertAdjacentHTML('afterend', `<div class="dialog">
+        Oh no! <b>${esc(p.name)}</b> è scappato!
+        ${r.next ? `La sfida passa a <b>${esc(r.next.name)}</b>.` : 'Nessun altro può affrontarla: torna libero.'}</div>`);
+      document.querySelector('.catch-actions').innerHTML = `<a class="btn primary block" href="/">Vai al Pokédex</a>`;
+      shown = 'lost';
+    } catch (e) {
+      toast(e.message, 'err');
+      busy = false;
+      shown = '';
+      refresh();
+    }
+  }
+
+  async function doCatch(p) {
+    busy = true;
+    document.querySelectorAll('.catch-actions button').forEach((b) => b.disabled = true);
+    const ball = document.getElementById('ball');
+    const wild = document.getElementById('wild');
+
+    // Lancio la richiesta in parallelo all'animazione
+    const req = api(`/api/challenge/${challengeId}/win`, { method: 'POST' }).then(
+      (r) => ({ ok: true, r }), (e) => ({ ok: false, e }));
+
+    if (navigator.vibrate) navigator.vibrate(30);
+    ball.classList.add('thrown');
+    await wait(650);
+    wild.classList.add('sucked');
+    await wait(450);
+    ball.classList.remove('thrown');
+    ball.classList.add('drop');
+    await wait(450);
+    ball.classList.remove('drop');
+    ball.classList.add('wiggle');
+
+    const [res] = await Promise.all([req, wait(2700)]);
+    ball.classList.remove('wiggle');
+
+    const scene = document.getElementById('scene');
+    document.querySelectorAll('.dialog').forEach((d) => d.remove());
+    document.querySelector('.hint')?.remove();
+    if (res.ok) {
+      ball.classList.add('caught');
+      scene.insertAdjacentHTML('beforeend', '<div class="stars">✦ ✧ ✦</div>');
+      if (navigator.vibrate) navigator.vibrate([60, 60, 120]);
+      scene.insertAdjacentHTML('afterend', `<div class="dialog">Preso! <b>${esc(p.name)}</b> è stato catturato! ${typeBadges(p.types)}</div>`);
+      document.querySelector('.catch-actions').innerHTML = `<a class="btn primary block" href="/">Vai al Pokédex</a>`;
+      shown = 'mine';
+    } else {
+      // Cattura rifiutata: il Pokémon esce dalla ball
+      ball.remove();
+      wild.classList.remove('sucked');
+      scene.insertAdjacentHTML('afterend', `<div class="dialog">${esc(res.e.message)}</div>`);
+      document.querySelector('.catch-actions').innerHTML = `<a class="btn block" href="/">Vai al Pokédex</a>`;
+    }
+  }
+
+  start();
+  </script>
+</body>
+</html>

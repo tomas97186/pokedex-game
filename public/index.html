@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e3350d">
+  <title>Pokédex</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="dex-header">
+    <div class="lens"></div>
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div>
+      <h1>Pokédex</h1>
+      <div class="sub" id="who">Prima generazione</div>
+    </div>
+    <div class="spacer"></div>
+    <a href="/tv" id="lbLink" hidden>Classifica</a>
+  </header>
+
+  <main id="app"></main>
+
+  <script src="/static/common.js"></script>
+  <script>
+  const app = document.getElementById('app');
+  let filter = 'all';
+  let data = null;
+
+  async function start() {
+    try {
+      await api('/api/me');
+      await load();
+      liveUpdates('/api/stream', () => load().catch(() => {}), 20000);
+    } catch (e) {
+      if (e.status === 401) {
+        renderLogin(app, () => start(), 'Inserisci il codice della festa, scegli un nome e un PIN.');
+      } else {
+        app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
+      }
+    }
+  }
+
+  let seenTurns = null; // sfide già notificate (per vibrare solo alle novità)
+
+  async function load() {
+    data = await api('/api/pokedex');
+    const turns = new Set((data.challenges || [])
+      .map((c) => `${c.challengeId}:${c.state === 'active' ? 'go' : c.origin}`));
+    if (seenTurns) {
+      const fresh = [...turns].filter((k) => !seenTurns.has(k));
+      if (fresh.some((k) => k.endsWith(':go'))) { toast('Tocca a te! Apri la tua sfida 🎯', 'ok'); navigator.vibrate?.([200, 100, 200]); }
+      else if (fresh.some((k) => k.endsWith(':passed'))) { toast('📨 Ti è arrivata una sfida!', 'ok'); navigator.vibrate?.([120, 80, 120]); }
+    }
+    seenTurns = turns;
+    render();
+  }
+
+  function render() {
+    const { player, pokemon, stats } = data;
+    document.getElementById('who').textContent = 'Allenatore ' + player.name;
+    document.getElementById('lbLink').hidden = false;
+
+    const shown = pokemon.filter((p) =>
+      filter === 'all' ? true : filter === 'mine' ? p.state === 'mine' : p.state === 'unknown');
+    const pct = stats.active ? Math.round((stats.mine / stats.active) * 100) : 0;
+
+    const f = data.finish;
+    const banner = !f ? '' : `
+      <div class="card finish-banner">
+        <div style="font-size:40px">🏆</div>
+        <b>La caccia è finita!</b>
+        ${f.winner
+          ? `<p>Ha vinto <b>${esc(f.winner.name)}</b> con ${f.winner.count} Pokémon.<br>
+             ${f.winner.name === player.name ? 'Sei tu! Complimenti, Maestro Pokémon! 🎉' : f.rank ? `Ti sei classificato <b>${f.rank}°</b> su ${f.total}.` : ''}</p>`
+          : '<p>Nessuno ha catturato Pokémon.</p>'}
+        <a class="btn small" href="/tv">Guarda la premiazione</a>
+      </div>`;
+
+    const mine = (data.challenges || []).map((c) => {
+      const line = c.state === 'active' ? '<b>Tocca a te!</b> Apri la sfida'
+        : c.state === 'queued' ? `In coda: ${c.ahead} ${c.ahead === 1 ? 'sfida' : 'sfide'} prima della tua`
+        : c.state === 'closed' ? 'In pausa: la caccia è chiusa' : '';
+      return `<a class="my-challenge ${c.state === 'active' ? 'go' : ''}" href="/s/${c.challengeId}">
+        <img src="${sprite(c.pokemon.id)}" alt="">
+        <div class="grow">
+          <div><b>${c.origin === 'passed' ? '📨 Sfida ricevuta' : 'La tua sfida'}: ${esc(c.pokemon.name)}</b></div>
+          <div class="t">${c.origin === 'passed' ? `${esc(c.from || 'Un allenatore')} non ce l'ha fatta · ` : ''}${line}</div>
+        </div>
+        <span>›</span>
+      </a>`;
+    }).join('');
+
+    app.innerHTML = `${banner}
+      ${mine ? `<div class="my-challenges">${mine}</div>` : ''}
+      <div class="stats">
+        <div class="stat"><b>${stats.mine}</b><span>Catturati da te</span></div>
+        <div class="stat"><b>${stats.free}</b><span>Ancora liberi</span></div>
+        <div class="stat"><b>${stats.active}</b><span>In gioco</span></div>
+      </div>
+      <div class="progress"><div style="width:${pct}%"></div></div>
+      <div class="filters">
+        <button class="chip ${filter === 'all' ? 'on' : ''}" data-f="all">Tutti</button>
+        <button class="chip ${filter === 'mine' ? 'on' : ''}" data-f="mine">I miei (${stats.mine})</button>
+        <button class="chip ${filter === 'free' ? 'on' : ''}" data-f="free">Da trovare (${stats.free})</button>
+      </div>
+      ${shown.length ? `<div class="grid">${shown.map(card).join('')}</div>`
+        : `<div class="card empty">${filter === 'mine'
+            ? 'Non hai ancora catturato nessun Pokémon.<br>Cerca i tag NFC nascosti in casa e avvicina il telefono!'
+            : 'Nessun Pokémon libero rimasto!'}</div>`}
+      <p class="hint" style="text-align:center;margin-top:24px">
+        Trova i tag NFC nascosti e avvicina la parte alta del telefono (iPhone) o il retro (Android).<br><br>
+        <button class="link" id="logout">Esci</button>
+      </p>`;
+
+    app.querySelectorAll('.chip').forEach((b) => b.onclick = () => { filter = b.dataset.f; render(); });
+    app.querySelectorAll('.mon.mine').forEach((b) => b.onclick = () => showDetail(+b.dataset.id));
+    document.getElementById('logout').onclick = async () => {
+      if (!confirm('Vuoi uscire? Potrai rientrare con lo stesso nome e PIN.')) return;
+      await api('/api/logout', { method: 'POST' });
+      location.reload();
+    };
+  }
+
+  function card(p) {
+    if (p.state === 'mine') {
+      return `<button class="mon mine" data-id="${p.id}">
+        <span class="no">${dexNo(p.id)}</span>
+        <img src="${sprite(p.id)}" alt="" loading="lazy">
+        <span class="nm">${esc(p.name)}</span>
+      </button>`;
+    }
+    if (p.state === 'taken') {
+      return `<div class="mon taken">
+        <span class="no">${dexNo(p.id)}</span>
+        <div class="unk">${POKEBALL_SVG}</div>
+        <span class="nm">Preso da<br>${esc(p.owner)}</span>
+      </div>`;
+    }
+    return `<div class="mon ${p.state}">
+      <span class="no">${dexNo(p.id)}</span>
+      <div class="unk">${POKEBALL_SVG}</div>
+      <span class="nm">${p.state === 'inactive' ? '—' : '???'}</span>
+    </div>`;
+  }
+
+  function showDetail(id) {
+    const p = data.pokemon.find((x) => x.id === id);
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = `<div class="card">
+      <span class="muted">${dexNo(p.id)}</span>
+      <img class="art" src="${artwork(p.id)}" alt="">
+      <h3>${esc(p.name)}</h3>
+      <div>${typeBadges(p.types)}</div>
+      <p class="muted">Catturato alle ${fmtTime(p.caughtAt)}</p>
+      <div class="actions"><button class="btn">Chiudi</button></div>
+    </div>`;
+    m.onclick = (e) => { if (e.target === m || e.target.tagName === 'BUTTON') m.remove(); };
+    document.body.appendChild(m);
+  }
+
+  start();
+  </script>
+</body>
+</html>

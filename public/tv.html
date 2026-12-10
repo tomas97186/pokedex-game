@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Classifica Allenatori</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    body {
+      background: radial-gradient(1200px 700px at 20% -10%, #2b3a7a 0, transparent 60%),
+                  radial-gradient(900px 600px at 110% 110%, #7a1c1c 0, transparent 60%), #0e1020;
+      color: #fff; overflow: hidden; height: 100dvh;
+    }
+    .tv { display: grid; grid-template-rows: auto 1fr; height: 100dvh; padding: 2.2vw 2.8vw; gap: 2vw; }
+    .top { display: flex; align-items: center; gap: 1.6vw; }
+    .top .ballicon { width: 4.2vw; min-width: 44px; animation: spin 8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .top h1 { margin: 0; font-size: clamp(28px, 3.4vw, 72px); letter-spacing: .02em; line-height: 1; }
+    .top h1 small { display: block; font-size: .38em; font-weight: 500; opacity: .7; margin-top: .4em; letter-spacing: .06em; text-transform: uppercase; }
+    .top .spacer { flex: 1; }
+    .kpi { text-align: center; padding: .8vw 1.6vw; background: rgba(255,255,255,.07); border-radius: 1vw; border: 1px solid rgba(255,255,255,.1); }
+    .kpi b { display: block; font-size: clamp(24px, 2.8vw, 60px); line-height: 1; }
+    .kpi span { font-size: clamp(11px, .9vw, 18px); opacity: .7; text-transform: uppercase; letter-spacing: .08em; }
+    .closed { background: #e3350d; padding: .6vw 1.2vw; border-radius: 99px; font-weight: 800; font-size: clamp(14px, 1.2vw, 24px); }
+
+    .cols { display: grid; grid-template-columns: 1.65fr 1fr; gap: 2.4vw; min-height: 0; }
+    .panel { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); border-radius: 1.4vw; padding: 1.6vw; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+    .panel h2 { margin: 0 0 1vw; font-size: clamp(14px, 1.2vw, 26px); text-transform: uppercase; letter-spacing: .14em; opacity: .65; }
+
+    .lb { display: grid; gap: .7vw; }
+    .lb-row {
+      display: grid; grid-template-columns: 4.2vw 1fr auto; align-items: center; gap: 1.2vw;
+      background: rgba(255,255,255,.06); border-radius: 1vw; padding: .8vw 1.4vw; position: relative; overflow: hidden;
+      transition: transform .5s;
+    }
+    .lb-row .bar { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(255,203,5,.22), rgba(255,203,5,0)); transition: width .8s; z-index: 0; }
+    .lb-row > *:not(.bar) { position: relative; z-index: 1; }
+    .pos { font-size: clamp(18px, 2vw, 44px); font-weight: 900; opacity: .6; text-align: center; }
+    .name { font-size: clamp(18px, 2.1vw, 46px); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .score { font-size: clamp(20px, 2.4vw, 52px); font-weight: 900; display: flex; align-items: center; gap: .5vw; }
+    .score .mini { width: 1.8vw; min-width: 18px; }
+    .lb-row.p1 { background: linear-gradient(90deg, rgba(255,203,5,.35), rgba(255,203,5,.08)); }
+    .lb-row.p1 .pos, .lb-row.p2 .pos, .lb-row.p3 .pos { opacity: 1; font-size: clamp(22px, 2.6vw, 56px); }
+    .lb-row.p2 { background: linear-gradient(90deg, rgba(210,220,235,.25), rgba(210,220,235,.05)); }
+    .lb-row.p3 { background: linear-gradient(90deg, rgba(205,127,50,.3), rgba(205,127,50,.05)); }
+    .lb-row.bump { animation: bump .9s ease; }
+    @keyframes bump { 30% { transform: scale(1.03); box-shadow: 0 0 0 3px #ffcb05; } }
+    .more { opacity: .6; font-size: clamp(13px, 1vw, 20px); margin-top: .8vw; text-align: center; }
+
+    .feed { display: grid; gap: .7vw; }
+    .feed-row { display: flex; align-items: center; gap: 1vw; background: rgba(255,255,255,.06); border-radius: 1vw; padding: .5vw 1vw; animation: slidein .6s ease both; }
+    .feed-row img { width: 4.4vw; min-width: 44px; height: auto; image-rendering: pixelated; }
+    .feed-row .txt { font-size: clamp(14px, 1.3vw, 28px); line-height: 1.25; flex: 1; min-width: 0; }
+    .feed-row .txt b { color: #ffcb05; }
+    .feed-row .tm { opacity: .5; font-size: clamp(12px, .9vw, 18px); }
+    @keyframes slidein { from { opacity: 0; transform: translateX(30px); } }
+    .now-row { background: rgba(255,203,5,.18); border: 2px solid rgba(255,203,5,.5); margin-bottom: 1.4vw; animation: none; }
+    .empty-tv { opacity: .55; font-size: clamp(16px, 1.4vw, 30px); text-align: center; padding: 3vw 1vw; }
+
+    /* Popup nuova cattura */
+    .flash {
+      position: fixed; inset: 0; display: grid; place-items: center; z-index: 60;
+      background: radial-gradient(circle, rgba(255,203,5,.35), rgba(14,16,32,.92) 60%);
+      animation: fade .3s ease;
+    }
+    .flash .box { text-align: center; animation: zoom .6s cubic-bezier(.2,1.4,.4,1) both; }
+    .flash img { width: min(36vw, 60vh); height: auto; margin: 0 auto; filter: drop-shadow(0 0 40px rgba(255,203,5,.6)); }
+    .flash h2 { font-size: clamp(30px, 4.4vw, 96px); margin: 1vw 0 .4vw; line-height: 1.05; }
+    .flash p { font-size: clamp(18px, 2vw, 44px); margin: 0; opacity: .85; }
+    .flash.out { animation: fadeout .5s ease forwards; }
+    @keyframes zoom { from { transform: scale(.4); opacity: 0; } }
+    @keyframes fadeout { to { opacity: 0; } }
+
+    /* ---------- Premiazione ---------- */
+    .ceremony {
+      position: fixed; inset: 0; z-index: 70; overflow: hidden;
+      background: radial-gradient(1000px 600px at 50% 30%, #3a2a00 0, transparent 70%),
+                  radial-gradient(1400px 900px at 50% 120%, #4a0f0f 0, transparent 60%), #0b0c18;
+      display: grid; place-items: center; animation: fade .6s ease;
+    }
+    .ceremony canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+    .ceremony .intro {
+      position: absolute; inset: 0; display: grid; place-items: center; text-align: center; z-index: 2;
+      font-size: clamp(40px, 6.5vw, 150px); font-weight: 900; line-height: 1.05; padding: 0 4vw;
+      transition: opacity .6s;
+    }
+    .ceremony .intro span { animation: zoom .8s cubic-bezier(.2,1.4,.4,1) both; display: block; }
+    .ceremony .intro .dots { display: inline-block; width: 1.3em; text-align: left; animation: none; }
+    .ceremony .intro .dots::after { content: ''; animation: dots 1.2s steps(4) infinite; }
+    @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+    .ceremony .stage { width: 100%; height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding: 3vw 4vw 2vw; z-index: 1; transition: opacity .6s; }
+    .ceremony .stage.hidden { opacity: 0; }
+    .ceremony h1 { margin: 0; text-align: center; font-size: clamp(28px, 3.6vw, 80px); letter-spacing: .03em; }
+    .ceremony h1 small { display: block; font-size: .4em; opacity: .65; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; margin-top: .5em; }
+    .podium { display: flex; align-items: flex-end; justify-content: center; gap: 2vw; min-height: 0; padding-top: 2vw; }
+    .step { width: 22vw; max-width: 420px; display: flex; flex-direction: column; align-items: center; text-align: center;
+            transform: translateY(110%); opacity: 0; transition: transform 1s cubic-bezier(.2,1.2,.4,1), opacity .6s; }
+    .step.up { transform: none; opacity: 1; }
+    .step .who { font-size: clamp(22px, 2.6vw, 58px); font-weight: 900; line-height: 1.05; margin-bottom: .3vw; word-break: break-word; }
+    .step .cnt { font-size: clamp(14px, 1.4vw, 30px); opacity: .8; margin-bottom: .8vw; }
+    .step .block { width: 100%; border-radius: 1vw 1vw 0 0; display: grid; place-items: start center; padding-top: 1vw;
+                   font-size: clamp(40px, 5vw, 110px); font-weight: 900; color: rgba(0,0,0,.35); }
+    .step.s1 .block { height: 30vh; background: linear-gradient(#ffe066, #e0a800); box-shadow: 0 0 60px rgba(255,203,5,.45); }
+    .step.s2 .block { height: 21vh; background: linear-gradient(#eef2f7, #a9b4c2); }
+    .step.s3 .block { height: 15vh; background: linear-gradient(#f0b07a, #b06a2c); }
+    .step.s1 .who { font-size: clamp(30px, 4vw, 90px); color: #ffcb05; text-shadow: 0 0 30px rgba(255,203,5,.5); }
+    .step .crown { font-size: clamp(40px, 5vw, 110px); line-height: 1; animation: bob2 2s ease-in-out infinite; }
+    @keyframes bob2 { 50% { transform: translateY(-10px) rotate(-6deg); } }
+    .winner-mons { display: flex; flex-wrap: wrap; justify-content: center; gap: .4vw; padding-top: 1.4vw; opacity: 0; transition: opacity 1s .4s; max-height: 18vh; overflow: hidden; }
+    .winner-mons.show { opacity: 1; }
+    .tie-note.show { opacity: .65; }
+    .winner-mons img { width: 5vw; min-width: 40px; image-rendering: pixelated; }
+    .tie-note { text-align: center; opacity: 0; transition: opacity 1s .8s; font-size: clamp(12px, 1vw, 22px); margin-top: .6vw; }
+
+    .gate { display: grid; place-items: center; height: 100dvh; }
+    .gate .card { color: var(--ink); }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script src="/static/common.js"></script>
+  <script>
+  const app = document.getElementById('app');
+  let code = new URLSearchParams(location.search).get('code') || localStorage.getItem('partyCode') || '';
+  let prevScores = new Map();
+  const queue = [];
+  let showing = false;
+  let maxRows = 10;
+
+  const q = () => (code ? '?code=' + encodeURIComponent(code) : '');
+
+  async function start() {
+    try {
+      const data = await api('/api/leaderboard' + q());
+      if (code) localStorage.setItem('partyCode', code);
+      app.innerHTML = shell();
+      render(data);
+      liveUpdates('/api/stream' + q(), onUpdate, 10000);
+    } catch (e) {
+      if (e.status === 401) gate();
+      else { app.innerHTML = `<div class="gate"><div class="card">${esc(e.message)}</div></div>`; setTimeout(start, 5000); }
+    }
+  }
+
+  function gate() {
+    app.innerHTML = `<div class="gate"><form class="card login">
+      <h2>Schermo classifica</h2>
+      <label>Codice festa <input name="c" required autocapitalize="characters"></label>
+      <p class="error" hidden>Codice sbagliato</p>
+      <button class="btn primary">Mostra classifica</button>
+    </form></div>`;
+    const f = app.querySelector('form');
+    if (code) f.querySelector('.error').hidden = false;
+    f.onsubmit = (e) => { e.preventDefault(); code = f.c.value.trim(); start(); };
+  }
+
+  function shell() {
+    return `<div class="tv">
+      <div class="top">
+        <div class="ballicon">${POKEBALL_SVG}</div>
+        <h1>Classifica Allenatori<small>Acchiappali tutti · Pokédex della festa</small></h1>
+        <div class="spacer"></div>
+        <div id="closed"></div>
+        <div class="kpi"><b id="k-caught">0</b><span>Catturati</span></div>
+        <div class="kpi"><b id="k-free">0</b><span>Ancora liberi</span></div>
+        <div class="kpi"><b id="k-players">0</b><span>Allenatori</span></div>
+      </div>
+      <div class="cols">
+        <div class="panel"><h2>Classifica</h2><div class="lb" id="lb"></div><div class="more" id="more"></div></div>
+        <div class="panel"><div id="now"></div><h2>Ultime catture</h2><div class="feed" id="feed"></div></div>
+      </div>
+    </div>`;
+  }
+
+  async function onUpdate(ev) {
+    if (ev.type === 'catch' && ev.pokemon) {
+      queue.push(ev);
+      showNext();
+    }
+    try {
+      const data = await api('/api/leaderboard' + q());
+      if (ev.type === 'finish' && data.finished) showCeremony(data, true); // prima di render, che altrimenti mostrerebbe il podio senza animazione
+      render(data);
+    } catch {}
+  }
+
+  // ---------------- Premiazione ----------------
+  let ceremonyTimers = [];
+  let confettiStop = null;
+
+  function syncCeremony(data) {
+    const el = document.querySelector('.ceremony');
+    if (data.finished && !el) showCeremony(data, false);   // TV aperta dopo la conclusione: podio subito
+    if (!data.finished && el) closeCeremony();
+  }
+
+  function closeCeremony() {
+    ceremonyTimers.forEach(clearTimeout);
+    ceremonyTimers = [];
+    if (confettiStop) confettiStop();
+    document.querySelector('.ceremony')?.remove();
+  }
+
+  function showCeremony(data, animated) {
+    closeCeremony();
+    queue.length = 0;
+    document.querySelector('.flash')?.remove();
+    showing = false;
+
+    const pod = data.podium || [];
+    const step = (p, i) => !p ? `<div class="step s${i + 1}" style="visibility:hidden"></div>` : `
+      <div class="step s${i + 1}">
+        ${i === 0 ? '<div class="crown">👑</div>' : ''}
+        <div class="who">${esc(p.name)}</div>
+        <div class="cnt">${p.count} Pokémon</div>
+        <div class="block">${i + 1}</div>
+      </div>`;
+
+    const el = document.createElement('div');
+    el.className = 'ceremony';
+    el.innerHTML = `
+      <canvas></canvas>
+      <div class="intro" ${animated ? '' : 'hidden'}></div>
+      <div class="stage ${animated ? 'hidden' : ''}">
+        <h1>${pod.length ? '🏆 Campione della caccia 🏆' : 'La caccia è finita!'}
+          <small>${data.totals.caught} Pokémon catturati · ${data.players.length} allenatori</small></h1>
+        ${pod.length ? `<div class="podium">${[1, 0, 2].map((i) => step(pod[i], i)).join('')}</div>`
+          : '<div class="intro" style="position:static">Nessun vincitore… stavolta!</div>'}
+        <div>
+          <div class="winner-mons">${pod[0] ? pod[0].pokemon.map((m) => `<img src="${sprite(m.id)}" alt="${esc(m.name)}" title="${esc(m.name)}">`).join('') : ''}</div>
+          ${data.tieBreak ? '<div class="tie-note">Parità di catture: vince chi ci è arrivato per primo</div>' : ''}
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+
+    const intro = el.querySelector('.intro');
+    const stage = el.querySelector('.stage');
+    const rise = (i) => el.querySelector('.step.s' + i)?.classList.add('up');
+    const finale = () => {
+      rise(1);
+      el.querySelector('.winner-mons')?.classList.add('show');
+      el.querySelector('.tie-note')?.classList.add('show');
+      if (pod.length) confettiStop = confetti(el.querySelector('canvas'), animated ? 9000 : 4000);
+    };
+
+    if (!animated) {
+      rise(3); rise(2); finale();
+      return;
+    }
+    const at = (ms, fn) => ceremonyTimers.push(setTimeout(fn, ms));
+    intro.innerHTML = '<span>La caccia è finita!</span>';
+    if (!pod.length) {
+      at(2500, () => { intro.hidden = true; stage.classList.remove('hidden'); });
+      return;
+    }
+    at(2600, () => { intro.innerHTML = '<span>E il vincitore è<span class="dots"></span></span>'; });
+    at(5800, () => { intro.hidden = true; stage.classList.remove('hidden'); });
+    at(6400, () => rise(3));
+    at(8400, () => rise(2));
+    at(10800, finale);
+  }
+
+  function confetti(canvas, duration) {
+    const ctx = canvas.getContext('2d');
+    const colors = ['#ffcb05', '#e3350d', '#3f8fe8', '#3fa63a', '#ffffff', '#ef70ef'];
+    let w, h, raf;
+    const resize = () => { w = canvas.width = innerWidth; h = canvas.height = innerHeight; };
+    resize();
+    const parts = [];
+    const spawn = (n) => {
+      for (let i = 0; i < n; i++) parts.push({
+        x: Math.random() * w, y: -20 - Math.random() * h * 0.3, vx: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 4,
+        r: 6 + Math.random() * 8, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3, c: colors[(Math.random() * colors.length) | 0],
+      });
+    };
+    const start = performance.now();
+    spawn(220);
+    const tick = (t) => {
+      if (t - start < duration && parts.length < 600) spawn(6);
+      ctx.clearRect(0, 0, w, h);
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.x += p.vx + Math.sin((t / 600) + p.a); p.y += p.vy; p.a += p.va;
+        if (p.y > h + 20) { parts.splice(i, 1); continue; }
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2);
+        ctx.restore();
+      }
+      if (parts.length || t - start < duration) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    addEventListener('resize', resize);
+    return () => { cancelAnimationFrame(raf); removeEventListener('resize', resize); };
+  }
+
+  function render(data) {
+    syncCeremony(data);
+    document.getElementById('k-caught').textContent = data.totals.caught;
+    document.getElementById('k-free').textContent = data.totals.free;
+    document.getElementById('k-players').textContent = data.players.length;
+    document.getElementById('closed').innerHTML = data.gameOpen ? '' : '<span class="closed">Caccia chiusa</span>';
+
+    const lb = document.getElementById('lb');
+    const top = data.players[0] ? data.players[0].count || 1 : 1;
+
+    // Quante righe stanno nello schermo
+    const rowH = Math.max(window.innerWidth * 0.045, 54);
+    maxRows = Math.max(3, Math.floor((lb.parentElement.clientHeight - 80) / (rowH + 8)));
+    const shown = data.players.slice(0, maxRows);
+
+    lb.innerHTML = shown.length ? shown.map((p, i) => {
+      const bumped = prevScores.has(p.id) && prevScores.get(p.id) < p.count;
+      return `<div class="lb-row ${i < 3 && p.count ? 'p' + (i + 1) : ''} ${bumped ? 'bump' : ''}">
+        <div class="bar" style="width:${Math.round((p.count / top) * 100)}%"></div>
+        <div class="pos">${i === 0 && p.count ? '🥇' : i === 1 && p.count ? '🥈' : i === 2 && p.count ? '🥉' : i + 1}</div>
+        <div class="name">${esc(p.name)}</div>
+        <div class="score">${p.count}<span class="mini">${POKEBALL_SVG}</span></div>
+      </div>`;
+    }).join('') : '<div class="empty-tv">In attesa dei primi allenatori…</div>';
+    document.getElementById('more').textContent =
+      data.players.length > shown.length ? `+ altri ${data.players.length - shown.length} allenatori` : '';
+    prevScores = new Map(data.players.map((p) => [p.id, p.count]));
+
+    const ch = data.challenge;
+    document.getElementById('now').innerHTML = !ch ? '' : `
+      <h2>Sfida in corso</h2>
+      <div class="feed-row now-row">
+        <img src="${sprite(ch.pokemonId)}" alt="">
+        <div class="txt"><b>${esc(ch.player)}</b> contro ${esc(ch.pokemon)}</div>
+        ${ch.waiting ? `<div class="tm">+${ch.waiting} in coda</div>` : ''}
+      </div>`;
+
+    const feed = document.getElementById('feed');
+    const feedMax = Math.max(3, Math.floor((feed.parentElement.clientHeight - 80) / Math.max(window.innerWidth * 0.052, 60)));
+    feed.innerHTML = data.recent.length ? data.recent.slice(0, feedMax).map((c) => `
+      <div class="feed-row">
+        <img src="${sprite(c.pokemon_id)}" alt="">
+        <div class="txt"><b>${esc(c.player_name)}</b> ha catturato ${esc(c.pokemon_name)}</div>
+        <div class="tm">${fmtTime(c.created_at)}</div>
+      </div>`).join('') : '<div class="empty-tv">Nessuna cattura… per ora!</div>';
+  }
+
+  function showNext() {
+    if (showing || !queue.length) return;
+    showing = true;
+    const ev = queue.shift();
+    const el = document.createElement('div');
+    el.className = 'flash';
+    el.innerHTML = `<div class="box">
+      <img src="${artwork(ev.pokemon.id)}" alt="">
+      <h2>${esc(ev.player)} ha catturato ${esc(ev.pokemon.name)}!</h2>
+      <p>${dexNo(ev.pokemon.id)} · ${typeBadges(ev.pokemon.types)}</p>
+    </div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.classList.add('out'), 5000);
+    setTimeout(() => { el.remove(); showing = false; showNext(); }, 5500);
+  }
+
+  window.addEventListener('resize', () => onUpdate({ type: 'resize' }));
+  start();
+  </script>
+</body>
+</html>

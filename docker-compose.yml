@@ -1,0 +1,25 @@
+services:
+  pokedex:
+    build: .
+    container_name: pokedex
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "3000:3000"          # utile per provare in locale; con il tunnel puoi anche toglierlo
+    volumes:
+      - pokedex-data:/data   # database SQLite: sopravvive a riavvii e rebuild
+
+  # Tunnel Cloudflare (opzionale): avvialo con `docker compose --profile tunnel up -d`
+  # Nel pannello Cloudflare Zero Trust imposta il servizio del Public Hostname su: http://pokedex:3000
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    depends_on:
+      - pokedex
+
+volumes:
+  pokedex-data:

@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d1d1f">
+  <meta name="robots" content="noindex">
+  <title>Pokédex · Admin</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .dex-header { background: var(--ink); border-bottom-color: #000; }
+  </style>
+</head>
+<body>
+  <header class="dex-header">
+    <div class="lens"></div>
+    <div>
+      <h1>Admin</h1>
+      <div class="sub" id="sub">Centro di controllo</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="link" id="logout" hidden>Esci</button>
+  </header>
+
+  <main id="app"></main>
+
+  <script src="/static/common.js"></script>
+  <script>
+  const app = document.getElementById('app');
+  let tab = 'queue';
+  let state = {};
+  let pokemonCache = null;
+  let pkSearch = '';
+  let pkFilter = 'all';
+  let evFilter = '';
+
+  const EVENT_LABEL = {
+    join: 'Nuovo giocatore', login: 'Accesso', scan: 'Scansione', catch: 'Cattura', annul: 'Annullata',
+    restore: 'Ripristinata', ban: 'Sospeso', unban: 'Riattivato', pin: 'PIN cambiato', delete: 'Eliminato', settings: 'Impostazioni',
+    challenge: 'Sfida',
+  };
+  const SCAN_STATE = {
+    available: 'disponibile', mine: 'già suo', taken: 'già preso', inactive: 'non attivo', closed: 'caccia chiusa',
+    busy: 'in sfida con un altro', queued: 'già in coda', finished: 'caccia finita',
+  };
+  const OUTCOME = { won: '✅ superata', lost: '❌ fallita', left: '↩ rinuncia', cancelled: '🚫 annullata' };
+
+  async function start() {
+    try {
+      state = await api('/api/admin/state');
+      document.getElementById('logout').hidden = false;
+      renderShell();
+      liveUpdates('/api/stream', (ev) => {
+        if (tab === 'pokemon' || tab === 'settings') return; // evita di ricaricare mentre modifichi le sfide
+        refresh();
+      }, 15000);
+    } catch (e) {
+      if (e.status === 401) renderLogin();
+      else app.innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
+    }
+  }
+
+  function renderLogin() {
+    app.innerHTML = `<form class="card login">
+      <h2>Accesso admin</h2>
+      <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+      <p class="error" hidden></p>
+      <button class="btn primary">Entra</button>
+    </form>`;
+    const f = app.querySelector('form');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/login', { method: 'POST', body: { password: f.password.value } });
+        start();
+      } catch (ex) {
+        const er = f.querySelector('.error'); er.textContent = ex.message; er.hidden = false;
+      }
+    };
+  }
+
+  document.getElementById('logout').onclick = async () => {
+    await api('/api/admin/logout', { method: 'POST' });
+    location.reload();
+  };
+
+  function renderShell() {
+    app.innerHTML = `
+      <div class="tabs">
+        ${[['queue', 'Sfide'], ['events', 'Eventi'], ['catches', 'Catture'], ['pokemon', 'Pokémon & Tag'], ['players', 'Giocatori'], ['settings', 'Impostazioni']]
+          .map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}
+        <a class="chip" href="/tv" target="_blank" style="text-decoration:none;color:inherit">Apri TV ↗</a>
+      </div>
+      <div id="panel"></div>`;
+    app.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; renderShell(); });
+    refresh();
+  }
+
+  async function refresh() {
+    try {
+      state = await api('/api/admin/state');
+      document.getElementById('sub').textContent =
+        `${state.finished ? '🏆 Caccia conclusa' : state.gameOpen ? '🟢 Caccia aperta' : '🔴 Caccia chiusa'} · ${state.caught}/${state.active} catturati`;
+      const panel = document.getElementById('panel');
+      if (!panel) return;
+      if (tab === 'queue') await renderQueue(panel);
+      if (tab === 'events') await renderEvents(panel);
+      if (tab === 'catches') await renderCatches(panel);
+      if (tab === 'pokemon') await renderPokemon(panel);
+      if (tab === 'players') await renderPlayers(panel);
+      if (tab === 'settings') renderSettings(panel);
+    } catch (e) {
+      if (e.status === 401) renderLogin(); else toast(e.message, 'err');
+    }
+  }
+
+  // ---------------- Sfide ----------------
+  const minutesAgo = (ts) => {
+    const m = Math.floor((Date.now() - ts) / 60000);
+    return m < 1 ? 'da meno di un minuto' : `da ${m} min`;
+  };
+
+  async function renderQueue(panel) {
+    const { open, recent } = await api('/api/admin/queue');
+    const [cur, ...rest] = open;
+    const who = (q) => `<b>${esc(q.player_name)}</b>${q.origin === 'passed' ? ` <span class="t">(ricevuta da ${esc(q.from_player || '?')})</span>` : ''}`;
+
+    panel.innerHTML = `
+      <div class="card" style="border:2px solid var(--yellow);margin-bottom:12px">
+        ${cur ? `
+          <div class="row" style="border:0;padding:0">
+            <img src="${sprite(cur.pokemon_id)}" alt="">
+            <div class="grow">
+              <div class="t">Sfida in corso ${cur.started_at ? minutesAgo(cur.started_at) : ''}</div>
+              <div class="ttl" style="font-weight:400">${who(cur)} contro <b>${esc(cur.pokemon_name)}</b></div>
+            </div>
+          </div>
+          <div class="toolbar" style="margin:12px 0 0">
+            <button class="btn green" data-q="win" data-id="${cur.id}">✅ Superata</button>
+            <button class="btn danger" data-q="lose" data-id="${cur.id}">❌ Fallita (passa ad altri)</button>
+            <button class="btn ghost" data-q="cancel" data-id="${cur.id}">Annulla</button>
+          </div>
+          <p class="hint">Di solito l'esito lo preme il giocatore dal telefono. Usa questi pulsanti se si blocca,
+          se va via o se devi decidere tu. Finché questa sfida non finisce, le altre restano in pausa.</p>`
+        : '<b>Nessuna sfida in corso.</b><p class="hint">Quando qualcuno accetta una sfida, compare qui.</p>'}
+      </div>
+      <h3 style="margin:16px 0 8px">In coda (${rest.length})</h3>
+      <div class="list">${rest.length ? rest.map((q, i) => `
+        <div class="row">
+          <img src="${sprite(q.pokemon_id)}" alt="">
+          <div class="grow">
+            <div class="ttl" style="font-weight:400">${i + 1}. ${who(q)} contro <b>${esc(q.pokemon_name)}</b></div>
+            <div class="t">in coda dalle ${fmtTime(q.created_at)}</div>
+          </div>
+          <button class="btn small ghost" data-q="cancel" data-id="${q.id}">Annulla</button>
+        </div>`).join('') : '<div class="card empty">Nessuno in attesa.</div>'}</div>
+      <h3 style="margin:16px 0 8px">Ultime concluse</h3>
+      <div class="list">${recent.length ? recent.map((q) => `
+        <div class="row">
+          <img src="${sprite(q.pokemon_id)}" alt="">
+          <div class="grow">
+            <div class="ttl" style="font-weight:400">${who(q)} contro <b>${esc(q.pokemon_name)}</b></div>
+            <div class="t">${OUTCOME[q.status] || q.status} · ${fmtTime(q.ended_at)}</div>
+          </div>
+        </div>`).join('') : '<div class="card empty">Ancora nessuna.</div>'}</div>`;
+
+    panel.querySelectorAll('[data-q]').forEach((b) => b.onclick = async () => {
+      const msg = {
+        win: 'Confermare che la sfida è superata? Il Pokémon verrà catturato.',
+        lose: 'Segnare la sfida come fallita? Passerà a un altro giocatore scelto a caso.',
+        cancel: 'Annullare questa sfida? Il Pokémon tornerà libero.',
+      }[b.dataset.q];
+      if (!confirm(msg)) return;
+      try {
+        const r = await api(`/api/admin/queue/${b.dataset.id}/${b.dataset.q}`, { method: 'POST' });
+        toast(r.next ? `Sfida passata a ${r.next.name}`
+          : r.outcome === 'lost' ? 'Nessun altro può affrontarla: il Pokémon torna libero' : 'Fatto', 'ok');
+        refresh();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  // ---------------- Eventi ----------------
+  async function renderEvents(panel) {
+    const rows = await api('/api/admin/events' + (evFilter ? '?type=' + evFilter : ''));
+    panel.innerHTML = `
+      <div class="toolbar">
+        <select id="evf">
+          <option value="">Tutti gli eventi</option>
+          ${['catch', 'challenge', 'scan', 'annul', 'join', 'login'].map((t) => `<option value="${t}" ${evFilter === t ? 'selected' : ''}>${EVENT_LABEL[t]}</option>`).join('')}
+        </select>
+      </div>
+      <div class="list">${rows.length ? rows.map(eventRow).join('') : '<div class="card empty">Ancora nessun evento.</div>'}</div>`;
+    panel.querySelector('#evf').onchange = (e) => { evFilter = e.target.value; refresh(); };
+    bindCatchButtons(panel);
+  }
+
+  function eventRow(e) {
+    const annulled = e.type === 'catch' && e.catch_status === 'annulled';
+    let text = '';
+    if (e.type === 'catch') text = `<b>${esc(e.player_name)}</b> ha catturato <b>${esc(e.pokemon_name)}</b>`;
+    else if (e.type === 'scan') text = `<b>${esc(e.player_name)}</b> ha scansionato <b>${esc(e.pokemon_name)}</b> <span class="t">(${SCAN_STATE[e.detail] || e.detail})</span>`;
+    else if (e.type === 'annul') text = `Annullata la cattura di <b>${esc(e.pokemon_name)}</b> di <b>${esc(e.player_name)}</b>`;
+    else if (e.type === 'restore') text = `Ripristinata la cattura di <b>${esc(e.pokemon_name)}</b> di <b>${esc(e.player_name)}</b>`;
+    else if (e.type === 'settings') text = esc(e.detail);
+    else if (e.type === 'challenge') text = `<b>${esc(e.player_name)}</b> · <b>${esc(e.pokemon_name)}</b> · ${esc(e.detail)}`;
+    else text = `<b>${esc(e.player_name)}</b>${e.detail ? ' · ' + esc(e.detail) : ''}`;
+
+    let action = '';
+    if (e.type === 'catch' && e.catch_status === 'valid') action = `<button class="btn small danger" data-annul="${e.catch_id}">Annulla</button>`;
+    if (annulled) action = `<button class="btn small" data-restore="${e.catch_id}">Ripristina</button>`;
+
+    return `<div class="row ${annulled ? 'annulled' : ''}">
+      ${e.pokemon_id ? `<img src="${sprite(e.pokemon_id)}" alt="">` : ''}
+      <div class="grow">
+        <div><span class="badge ${e.type}">${EVENT_LABEL[e.type] || e.type}</span> <span class="t">${fmtTime(e.created_at)}</span></div>
+        <div class="ttl" style="font-weight:400">${text}</div>
+      </div>
+      ${action}
+    </div>`;
+  }
+
+  function bindCatchButtons(panel) {
+    panel.querySelectorAll('[data-annul]').forEach((b) => b.onclick = async () => {
+      if (!confirm('Annullare questa cattura? Il Pokémon tornerà libero e potrà essere ricatturato.')) return;
+      try { await api(`/api/admin/catches/${b.dataset.annul}/annul`, { method: 'POST' }); toast('Cattura annullata', 'ok'); refresh(); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+    panel.querySelectorAll('[data-restore]').forEach((b) => b.onclick = async () => {
+      try { await api(`/api/admin/catches/${b.dataset.restore}/restore`, { method: 'POST' }); toast('Cattura ripristinata', 'ok'); refresh(); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  // ---------------- Catture ----------------
+  async function renderCatches(panel) {
+    const rows = await api('/api/admin/catches');
+    panel.innerHTML = `<div class="list">${rows.length ? rows.map((c) => `
+      <div class="row ${c.status === 'annulled' ? 'annulled' : ''}">
+        <img src="${sprite(c.pokemon_id)}" alt="">
+        <div class="grow">
+          <div class="ttl">${dexNo(c.pokemon_id)} ${esc(c.pokemon_name)}</div>
+          <div class="t">${esc(c.player_name)} · ${fmtTime(c.created_at)} ${c.status === 'annulled' ? '· <b>annullata</b>' : ''}</div>
+        </div>
+        ${c.status === 'valid'
+          ? `<button class="btn small danger" data-annul="${c.id}">Annulla</button>`
+          : `<button class="btn small" data-restore="${c.id}">Ripristina</button>`}
+      </div>`).join('') : '<div class="card empty">Nessuna cattura.</div>'}</div>`;
+    bindCatchButtons(panel);
+  }
+
+  // ---------------- Pokémon & tag ----------------
+  async function renderPokemon(panel, reload = true) {
+    if (reload || !pokemonCache) pokemonCache = await api('/api/admin/pokemon');
+    const q = pkSearch.toLowerCase();
+    const list = pokemonCache.filter((p) =>
+      (!q || p.name.toLowerCase().includes(q) || String(p.id) === q) &&
+      (pkFilter === 'all' || (pkFilter === 'active' && p.active) || (pkFilter === 'inactive' && !p.active) ||
+       (pkFilter === 'caught' && p.owner) || (pkFilter === 'free' && p.active && !p.owner)));
+    const activeCount = pokemonCache.filter((p) => p.active).length;
+
+    panel.innerHTML = `
+      <div class="card noprint" style="margin-bottom:12px">
+        <p style="margin:0 0 8px"><b>Come preparare i tag:</b> con l'app gratuita <i>NFC Tools</i> (Android/iOS) scegli
+        <i>Scrivi → Aggiungi record → URL</i>, incolla l'URL del Pokémon e avvicina il tag.
+        Disattiva i Pokémon per cui non nascondi un tag.</p>
+        <p class="hint">Gli URL usano l'indirizzo <b>${esc(state.baseUrl)}</b>: aprilo da qui tramite il dominio pubblico
+        (o imposta PUBLIC_URL) prima di copiarli. ${activeCount} Pokémon attivi.</p>
+      </div>
+      <div class="toolbar">
+        <input id="pks" placeholder="Cerca nome o numero" value="${esc(pkSearch)}">
+        <select id="pkf">
+          ${[['all', 'Tutti'], ['active', 'Attivi'], ['inactive', 'Disattivati'], ['free', 'Liberi'], ['caught', 'Catturati']]
+            .map(([v, l]) => `<option value="${v}" ${pkFilter === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+        <a class="btn small" href="/api/admin/export.csv">Esporta CSV</a>
+        <button class="btn small" id="printBtn">Stampa</button>
+        <button class="btn small ghost" id="allOn">Attiva tutti</button>
+        <button class="btn small ghost" id="allOff">Disattiva tutti</button>
+      </div>
+      <div class="list">${list.map(pokemonRow).join('')}</div>`;
+
+    const s = panel.querySelector('#pks');
+    s.oninput = () => { pkSearch = s.value; renderPokemon(panel, false).then(() => { const n = panel.querySelector('#pks'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); };
+    panel.querySelector('#pkf').onchange = (e) => { pkFilter = e.target.value; renderPokemon(panel, false); };
+    panel.querySelector('#printBtn').onclick = () => window.print();
+    panel.querySelector('#allOn').onclick = () => bulk(true);
+    panel.querySelector('#allOff').onclick = () => bulk(false);
+
+    panel.querySelectorAll('[data-active]').forEach((c) => c.onchange = () => patch(+c.dataset.active, { active: c.checked }));
+    panel.querySelectorAll('[data-challenge]').forEach((t) => t.onchange = () => patch(+t.dataset.challenge, { challenge: t.value }));
+    panel.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); toast('URL copiato', 'ok'); }
+      catch { prompt('Copia questo URL:', b.dataset.copy); }
+    });
+    panel.querySelectorAll('[data-regen]').forEach((b) => b.onclick = async () => {
+      if (!confirm('Generare un nuovo codice? Il tag attuale smetterà di funzionare e dovrai riscriverlo.')) return;
+      await api(`/api/admin/pokemon/${b.dataset.regen}/regenerate`, { method: 'POST' });
+      toast('Nuovo codice generato', 'ok');
+      renderPokemon(panel);
+    });
+  }
+
+  function pokemonRow(p) {
+    return `<div class="row mon-admin" style="${p.active ? '' : 'opacity:.6'}">
+      <img src="${sprite(p.id)}" alt="">
+      <div style="display:grid;gap:8px;min-width:0">
+        <div class="line">
+          <span class="ttl">${dexNo(p.id)} ${esc(p.name)}</span>
+          ${typeBadges(p.types)}
+          <span class="spacer" style="flex:1"></span>
+          <label class="switch noprint"><input type="checkbox" data-active="${p.id}" ${p.active ? 'checked' : ''}> In gioco</label>
+        </div>
+        <div class="t">${p.owner ? `Catturato da <b>${esc(p.owner)}</b>` : 'Libero'} · ${p.scans} scansioni
+          ${p.active && !p.challenge.trim() ? ' · <b style="color:var(--red)">⚠ manca la sfida</b>' : ''}</div>
+        <textarea data-challenge="${p.id}" placeholder="Sfida per catturarlo">${esc(p.challenge)}</textarea>
+        <div class="line">
+          <span class="url">${esc(p.url)}</span>
+          <button class="btn small blue noprint" data-copy="${esc(p.url)}">Copia URL</button>
+          <button class="btn small ghost noprint" data-regen="${p.id}">Nuovo codice</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  async function patch(id, body) {
+    try {
+      await api('/api/admin/pokemon/' + id, { method: 'PATCH', body });
+      const p = pokemonCache.find((x) => x.id === id);
+      Object.assign(p, body.active !== undefined ? { active: body.active ? 1 : 0 } : body);
+      toast('Salvato', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  async function bulk(active) {
+    if (!confirm(active ? 'Attivare tutti i 151 Pokémon?' : 'Disattivare tutti i Pokémon? Poi attiva solo quelli con un tag.')) return;
+    await api('/api/admin/pokemon/bulk', { method: 'POST', body: { active } });
+    refresh();
+  }
+
+  // ---------------- Giocatori ----------------
+  async function renderPlayers(panel) {
+    const rows = await api('/api/admin/players');
+    panel.innerHTML = `<div class="list">${rows.length ? rows.map((p) => `
+      <div class="row ${p.banned ? 'annulled' : ''}">
+        <div class="grow">
+          <div class="ttl">${esc(p.name)} ${p.banned ? '<span class="badge annul">sospeso</span>' : ''}</div>
+          <div class="t">${p.count} catture valide${p.annulled ? ` · ${p.annulled} annullate` : ''} · entrato alle ${fmtTime(p.created_at)}</div>
+        </div>
+        <button class="btn small" data-pin="${p.id}">PIN</button>
+        <button class="btn small ${p.banned ? 'green' : 'danger'}" data-ban="${p.id}" data-v="${p.banned ? 0 : 1}">${p.banned ? 'Riattiva' : 'Sospendi'}</button>
+        <button class="btn small danger" data-del="${p.id}" data-name="${esc(p.name)}">Elimina</button>
+      </div>`).join('') : '<div class="card empty">Nessun giocatore.</div>'}</div>`;
+
+    panel.querySelectorAll('[data-pin]').forEach((b) => b.onclick = async () => {
+      const pin = prompt('Nuovo PIN di 4 cifre:');
+      if (!pin) return;
+      try { await api(`/api/admin/players/${b.dataset.pin}/pin`, { method: 'POST', body: { pin } }); toast('PIN aggiornato', 'ok'); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+    panel.querySelectorAll('[data-ban]').forEach((b) => b.onclick = async () => {
+      await api(`/api/admin/players/${b.dataset.ban}/ban`, { method: 'POST', body: { banned: b.dataset.v === '1' } });
+      refresh();
+    });
+    panel.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+      if (!confirm(`Eliminare ${b.dataset.name}? Tutte le sue catture verranno cancellate e i Pokémon torneranno liberi.`)) return;
+      await api(`/api/admin/players/${b.dataset.del}`, { method: 'DELETE' });
+      refresh();
+    });
+  }
+
+  // ---------------- Impostazioni ----------------
+  function renderSettings(panel) {
+    const podium = (state.podium || []).map((p, i) => `${['🥇', '🥈', '🥉'][i]} <b>${esc(p.name)}</b> (${p.count})`).join(' &nbsp; ');
+    panel.innerHTML = `
+      <div class="list">
+        <div class="card big-toggle">
+          <div><b>Caccia ${state.gameOpen ? 'aperta' : 'chiusa'}</b><br>
+          <span class="hint">Quando è chiusa, i giocatori vedono i Pokémon ma non possono catturarli.
+          ${state.finished ? 'Riaprirla annulla la conclusione.' : ''}</span></div>
+          <button class="btn ${state.gameOpen ? 'danger' : 'green'}" id="toggle">${state.gameOpen ? 'Chiudi caccia' : 'Apri caccia'}</button>
+        </div>
+        <div class="card" style="border:2px solid var(--yellow)">
+          ${state.finished ? `
+            <b>🏆 Caccia conclusa</b>
+            <p style="margin:8px 0">${podium || 'Nessuna cattura: nessun vincitore.'}</p>
+            <p class="hint">La TV mostra la premiazione. Se l'hai aperta solo ora, o vuoi rifare l'annuncio, ripetila.</p>
+            <div class="toolbar" style="margin:10px 0 0">
+              <button class="btn primary" id="replay">Ripeti sulla TV</button>
+              <button class="btn ghost" id="unfinish">Annulla conclusione</button>
+            </div>` : `
+            <b>Concludi caccia e premia il vincitore</b>
+            <p class="hint">Blocca tutte le catture e avvia la premiazione sulla TV (3°, 2° e 1° posto).
+            ${state.leader ? `In testa ora: <b>${esc(state.leader.name)}</b> con ${state.leader.count} Pokémon.` : 'Nessuno ha ancora catturato Pokémon.'}
+            Prima controlla negli Eventi che non ci siano catture da annullare.</p>
+            <button class="btn primary" id="finish" style="margin-top:10px">🏆 Concludi caccia</button>`}
+        </div>
+        <div class="card">
+          <b>Codice festa:</b> <code style="font-size:18px">${esc(state.partyCode)}</code><br>
+          <span class="hint">Si cambia con la variabile PARTY_CODE nel file .env (poi riavvia il container).</span>
+        </div>
+        <div class="card">
+          <b>Link utili</b>
+          <p class="hint">Giocatori: <b>${esc(state.baseUrl)}/</b><br>TV classifica: <b>${esc(state.baseUrl)}/tv</b></p>
+        </div>
+        <div class="card">
+          <b>Azzera partita</b>
+          <p class="hint">Cancella tutti i giocatori, le catture e gli eventi. I Pokémon, i tag e le sfide restano.
+          Usalo dopo le prove, prima della festa.</p>
+          <button class="btn danger" id="reset">Azzera partita…</button>
+        </div>
+      </div>`;
+    panel.querySelector('#toggle').onclick = async () => {
+      if (!state.gameOpen && state.finished && !confirm('Riaprire la caccia? La premiazione verrà annullata.')) return;
+      await api('/api/admin/settings', { method: 'POST', body: { gameOpen: !state.gameOpen } });
+      refresh();
+    };
+    const act = (sel, fn) => { const b = panel.querySelector(sel); if (b) b.onclick = fn; };
+    act('#finish', async () => {
+      if (!confirm('Concludere la caccia? Le catture verranno bloccate e la TV mostrerà il vincitore.')) return;
+      try { await api('/api/admin/finish', { method: 'POST', body: { finished: true } }); toast('Caccia conclusa! 🏆', 'ok'); refresh(); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+    act('#replay', async () => {
+      try { await api('/api/admin/finish/replay', { method: 'POST' }); toast('Premiazione riavviata sulla TV', 'ok'); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+    act('#unfinish', async () => {
+      if (!confirm('Annullare la conclusione? La TV torna alla classifica; la caccia resta chiusa finché non la riapri.')) return;
+      await api('/api/admin/finish', { method: 'POST', body: { finished: false } });
+      refresh();
+    });
+    panel.querySelector('#reset').onclick = async () => {
+      const c = prompt('Scrivi RESET per cancellare giocatori, catture ed eventi:');
+      if (c !== 'RESET') return;
+      try { await api('/api/admin/reset', { method: 'POST', body: { confirm: 'RESET' } }); toast('Partita azzerata', 'ok'); refresh(); }
+      catch (e) { toast(e.message, 'err'); }
+    };
+  }
+
+  start();
+  </script>
+</body>
+</html>
