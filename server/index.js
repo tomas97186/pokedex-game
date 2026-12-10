@@ -17,6 +17,7 @@ const PARTY_CODE = String(process.env.PARTY_CODE || 'PIKACHU').trim();
 const ADMIN_PASSWORD = String(process.env.ADMIN_PASSWORD || 'admin');
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const MUSIC_DIR = process.env.MUSIC_DIR || path.join(__dirname, '..', 'music');
 
 if (!process.env.PARTY_CODE || !process.env.ADMIN_PASSWORD) {
   console.warn('[!] PARTY_CODE o ADMIN_PASSWORD non impostati: uso i valori di default. Impostali prima della festa!');
@@ -679,9 +680,19 @@ route('POST', '/api/challenge/:id/:action', (req, res, { id, action }) => {
 });
 
 // ---- Classifica (TV) ----
+// MP3 personali per la TV: se mancano, la pagina usa i temi sintetizzati
+route('GET', '/music/:file', (req, res, { file }) => {
+  if (!['classifica.mp3', 'sfida.mp3'].includes(file)) throw new HttpError(404, 'Not found');
+  fs.readFile(path.join(MUSIC_DIR, file), (err, data) => {
+    if (err) return sendJson(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  });
+});
+
 route('GET', '/api/leaderboard', (req, res, _params, url) => {
   if (!canSeeLeaderboard(req, url)) throw new HttpError(401, 'Codice festa richiesto');
-  sendJson(res, 200, leaderboard());
+  sendJson(res, 200, { ...leaderboard(), url: baseUrl(req) });
 });
 
 route('GET', '/api/stream', (req, res, _params, url) => {

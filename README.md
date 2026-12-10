@@ -16,7 +16,7 @@ Chi lo trova affronta una sfida e, se la supera, lo cattura. **Ogni Pokémon pu�
 | `/c/<codice>` | Giocatori | Si apre avvicinando il telefono a un tag: incontro, sfida, cattura |
 | `/s/<id>` | Giocatori | Una sfida in coda o ricevuta da un altro giocatore (si apre dal Pokédex) |
 | `/admin` | Tu | Eventi in diretta, annulla/ripristina catture, sfide, URL dei tag, giocatori, apri/chiudi caccia |
-| `/tv` | TV | Classifica in tempo reale con popup a ogni cattura |
+| `/tv` | TV | Classifica in tempo reale con popup a ogni cattura e QR code per entrare nel gioco |
 
 ## Avvio con Docker
 
@@ -49,6 +49,15 @@ Dopo averle cambiate, esegui `docker compose up -d --build`.
 - Puoi ritoccare una sfida anche dall'admin (**Pokémon & Tag**): la modifica resta finché non cambi di nuovo la sfida di quel Pokémon nel file.
 - Se scrivi male un nome (es. `Mr Mime` invece di `Mr. Mime`), il log del container lo segnala.
 - Nell'admin i Pokémon attivi senza sfida sono evidenziati con **⚠ manca la sfida**.
+
+## Musica sulla TV
+
+La pagina `/tv` suona un tema durante la classifica e uno più incalzante quando c'è una sfida in corso.
+Si accende e si spegne con il pulsante **Musica** (o il tasto **M**), e la scelta viene ricordata.
+I browser non fanno partire l'audio da soli: se vedi 🔇, premi il pulsante.
+
+I temi inclusi sono brevi motivi 8-bit originali. Per usare i tuoi brani, metti `classifica.mp3` e `sfida.mp3`
+nella cartella `music/` accanto a `docker-compose.yml`, poi ricarica la pagina della TV.
 
 ## Preparare i tag NFC
 

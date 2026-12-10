@@ -57,6 +57,15 @@
     .feed-row .tm { opacity: .5; font-size: clamp(12px, .9vw, 18px); }
     @keyframes slidein { from { opacity: 0; transform: translateX(30px); } }
     .now-row { background: rgba(255,203,5,.18); border: 2px solid rgba(255,203,5,.5); margin-bottom: 1.4vw; }
+    .side { display: flex; flex-direction: column; gap: 1.4vw; min-height: 0; }
+    .side > .panel:first-child { flex: 1; }
+    .join { flex-direction: row; align-items: center; gap: 1.4vw; padding: 1vw 1.4vw; flex: none; }
+    .join svg { width: 9vw; min-width: 96px; height: auto; background: #fff; border-radius: .6vw; flex: none; }
+    .join b { display: block; font-size: clamp(16px, 1.6vw, 34px); }
+    .join span { opacity: .7; font-size: clamp(12px, 1vw, 20px); overflow-wrap: anywhere; }
+    .join > div:last-child { min-width: 0; }
+    .music-btn { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); color: #fff; border-radius: 99px;
+                 padding: .6vw 1.2vw; font: inherit; font-size: clamp(14px, 1.2vw, 24px); cursor: pointer; }
     .empty-tv { opacity: .55; font-size: clamp(16px, 1.4vw, 30px); text-align: center; padding: 3vw 1vw; }
 
     /* Popup nuova cattura */
@@ -122,6 +131,8 @@
   <div id="app"></div>
 
   <script src="/static/common.js"></script>
+  <script src="/static/music.js"></script>
+  <script src="/static/vendor/qrcode.js"></script>
   <script>
   const app = document.getElementById('app');
   let code = new URLSearchParams(location.search).get('code') || localStorage.getItem('partyCode') || '';
@@ -129,6 +140,7 @@
   const queue = [];
   let showing = false;
   let maxRows = 10;
+  let qrShown = '';
   let feedShown = null;     // contenuto attuale di "Ultime catture"
   let newestCatch = null;   // orario della cattura più recente già mostrata
 
@@ -139,6 +151,9 @@
       const data = await api('/api/leaderboard' + q());
       if (code) localStorage.setItem('partyCode', code);
       app.innerHTML = shell();
+      const btn = document.getElementById('music');
+      btn.onclick = () => music.toggle();
+      music.init(() => { btn.textContent = music.playing ? '🔊 Musica' : '🔇 Musica'; });
       render(data);
       liveUpdates('/api/stream' + q(), onUpdate, 10000);
     } catch (e) {
@@ -166,13 +181,17 @@
         <h1>Classifica Allenatori<small>Acchiappali tutti · Pokédex della festa</small></h1>
         <div class="spacer"></div>
         <div id="closed"></div>
+        <button class="music-btn" id="music" title="Tasto M"></button>
         <div class="kpi"><b id="k-caught">0</b><span>Catturati</span></div>
         <div class="kpi"><b id="k-free">0</b><span>Ancora liberi</span></div>
         <div class="kpi"><b id="k-players">0</b><span>Allenatori</span></div>
       </div>
       <div class="cols">
         <div class="panel"><h2>Classifica</h2><div class="lb" id="lb"></div><div class="more" id="more"></div></div>
-        <div class="panel"><div id="now"></div><h2>Ultime catture</h2><div class="feed" id="feed"></div></div>
+        <div class="side">
+          <div class="panel"><div id="now"></div><h2>Ultime catture</h2><div class="feed" id="feed"></div></div>
+          <div class="panel join"><div id="qr"></div><div><b>Gioca anche tu!</b><span id="qr-url"></span></div></div>
+        </div>
       </div>
     </div>`;
   }
@@ -298,8 +317,21 @@
     return () => { cancelAnimationFrame(raf); removeEventListener('resize', resize); };
   }
 
+  function renderQr(url) {
+    if (!url || url === qrShown) return;
+    qrShown = url;
+    const qr = qrcode(0, 'M');
+    qr.addData(url + '/');
+    qr.make();
+    document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+    document.getElementById('qr-url').textContent = url.replace(/^https?:\/\//, '');
+  }
+
   function render(data) {
     syncCeremony(data);
+    renderQr(data.url);
+    const duel = data.challenge;
+    music.set(data.finished ? null : duel ? 'sfida' : 'classifica', duel ? `${duel.player}/${duel.pokemonId}` : '');
     document.getElementById('k-caught').textContent = data.totals.caught;
     document.getElementById('k-free').textContent = data.totals.free;
     document.getElementById('k-players').textContent = data.players.length;
@@ -367,6 +399,7 @@
     setTimeout(() => { el.remove(); showing = false; showNext(); }, 5500);
   }
 
+  window.addEventListener('keydown', (e) => { if (e.key === 'm' && document.getElementById('music')) music.toggle(); });
   window.addEventListener('resize', () => onUpdate({ type: 'resize' }));
   start();
   </script>

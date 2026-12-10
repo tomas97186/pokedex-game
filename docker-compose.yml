@@ -9,6 +9,7 @@ services:
       - "3000:3000"          # utile per provare in locale; con il tunnel puoi anche toglierlo
     volumes:
       - pokedex-data:/data   # database SQLite: sopravvive a riavvii e rebuild
+      - ./music:/music:ro    # MP3 facoltativi per la TV: classifica.mp3 e sfida.mp3
 
   # Tunnel Cloudflare (opzionale): avvialo con `docker compose --profile tunnel up -d`
   # Nel pannello Cloudflare Zero Trust imposta il servizio del Public Hostname su: http://pokedex:3000

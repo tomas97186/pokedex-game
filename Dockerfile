@@ -2,7 +2,8 @@ FROM node:24-alpine
 
 ENV NODE_ENV=production \
     PORT=3000 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    MUSIC_DIR=/music
 
 WORKDIR /app
 COPY package.json ./
