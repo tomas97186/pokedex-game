@@ -93,7 +93,7 @@
         <a class="chip" href="/tv" target="_blank" style="text-decoration:none;color:inherit">Apri TV ↗</a>
       </div>
       <div id="panel"></div>`;
-    app.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; renderShell(); });
+    app.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { stopWriter(); tab = b.dataset.tab; renderShell(); });
     refresh();
   }
 
@@ -274,6 +274,7 @@
           ${[['all', 'Tutti'], ['active', 'Attivi'], ['inactive', 'Disattivati'], ['free', 'Liberi'], ['caught', 'Catturati']]
             .map(([v, l]) => `<option value="${v}" ${pkFilter === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
+        <button class="btn small primary" id="writeBtn">Scrivi tag in sequenza</button>
         <a class="btn small" href="/api/admin/export.csv">Esporta CSV</a>
         <button class="btn small" id="printBtn">Stampa</button>
         <button class="btn small ghost" id="allOn">Attiva tutti</button>
@@ -285,6 +286,7 @@
     s.oninput = () => { pkSearch = s.value; renderPokemon(panel, false).then(() => { const n = panel.querySelector('#pks'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); };
     panel.querySelector('#pkf').onchange = (e) => { pkFilter = e.target.value; renderPokemon(panel, false); };
     panel.querySelector('#printBtn').onclick = () => window.print();
+    panel.querySelector('#writeBtn').onclick = () => startWriter(panel);
     panel.querySelector('#allOn').onclick = () => bulk(true);
     panel.querySelector('#allOff').onclick = () => bulk(false);
 
@@ -337,6 +339,114 @@
     if (!confirm(active ? 'Attivare tutti i 151 Pokémon?' : 'Disattivare tutti i Pokémon? Poi attiva solo quelli con un tag.')) return;
     await api('/api/admin/pokemon/bulk', { method: 'POST', body: { active } });
     refresh();
+  }
+
+  // ---------------- Scrittura dei tag (Web NFC: solo Chrome su Android, in HTTPS) ----------------
+  let writer = null;
+
+  function stopWriter() {
+    if (writer) writer.abort.abort();
+    writer = null;
+  }
+
+  async function startWriter(panel) {
+    if (!('NDEFReader' in window)) {
+      alert('Questo browser non può scrivere i tag NFC. Apri l\'admin con Chrome su un telefono Android, ' +
+        'usando l\'indirizzo https:// del sito.');
+      return;
+    }
+    const list = pokemonCache.filter((p) => p.active);
+    if (!list.length) return toast('Attiva prima i Pokémon per cui hai un tag', 'err');
+    if (!confirm(`Scriverai ${list.length} tag con indirizzi che iniziano per ${state.baseUrl}\n\nÈ l'indirizzo giusto?`)) return;
+
+    stopWriter();
+    const w = writer = {
+      panel, list, i: 0, busy: false, msg: 'Avvicina il primo tag al telefono.', kind: '',
+      done: new Set(),   // id dei Pokémon già scritti
+      tags: new Map(),   // numero di serie del tag -> id del Pokémon scritto
+      abort: new AbortController(), ndef: new NDEFReader(),
+    };
+    renderWriter();
+    try {
+      w.ndef.addEventListener('reading', (e) => writeTag(w, e.serialNumber), { signal: w.abort.signal });
+      await w.ndef.scan({ signal: w.abort.signal });
+    } catch (e) {
+      if (writer !== w) return;
+      w.msg = `NFC non disponibile (${e.message}). Controlla che sia attivo e che Chrome abbia il permesso.`;
+      w.kind = 'err';
+      renderWriter();
+    }
+  }
+
+  async function writeTag(w, serial) {
+    const p = w.list[w.i];
+    if (writer !== w || w.busy || !p) return;
+    // il tag appena scritto può restare vicino al telefono: non va sovrascritto col Pokémon successivo
+    const used = serial && w.tags.get(serial);
+    if (used && used !== p.id) {
+      w.msg = `Questo tag è già di ${w.list.find((x) => x.id === used).name}: avvicinane un altro.`;
+      w.kind = '';
+      return renderWriter();
+    }
+    if (used) return;
+    w.busy = true;
+    try {
+      await w.ndef.write({ records: [{ recordType: 'url', data: p.url }] }, { signal: w.abort.signal });
+      if (serial) w.tags.set(serial, p.id);
+      w.done.add(p.id);
+      if (navigator.vibrate) navigator.vibrate(200);
+      w.msg = `✅ ${p.name} scritto. Avvicina il tag successivo.`;
+      w.kind = 'ok';
+      // prossimo Pokémon non ancora scritto, ripartendo dall'inizio se ne hai saltato qualcuno
+      const next = [...w.list.keys()].map((k) => (w.i + 1 + k) % w.list.length).find((k) => !w.done.has(w.list[k].id));
+      w.i = next ?? w.list.length;
+    } catch (e) {
+      w.msg = `Scrittura non riuscita (${e.message}). Allontana il tag e riprova.`;
+      w.kind = 'err';
+    }
+    w.busy = false;
+    if (writer === w) renderWriter();
+  }
+
+  /** Torna su un Pokémon: i tag già usati per lui si possono riscrivere. */
+  function goTo(i) {
+    const w = writer;
+    w.i = (i + w.list.length) % w.list.length;
+    const id = w.list[w.i].id;
+    w.done.delete(id);
+    for (const [serial, owner] of w.tags) if (owner === id) w.tags.delete(serial);
+    w.msg = 'Avvicina il tag al telefono.';
+    w.kind = '';
+    renderWriter();
+  }
+
+  function renderWriter() {
+    const w = writer;
+    const p = w.list[w.i];
+    w.panel.innerHTML = `
+      <div class="card" style="text-align:center;border:2px solid var(--yellow)">
+        <div class="hint">${w.done.size} di ${w.list.length} tag scritti</div>
+        ${p ? `<img src="${sprite(p.id)}" alt="" style="width:160px;height:160px;image-rendering:pixelated">
+          <h2>${dexNo(p.id)} ${esc(p.name)}</h2>` : '<h2>Hai scritto tutti i tag 🎉</h2>'}
+        <p style="${w.kind ? `color:var(--${w.kind === 'ok' ? 'green' : 'red'})` : ''}"><b>${p || w.kind === 'err' ? esc(w.msg) : ''}</b></p>
+        <select id="wsel">${p ? '' : '<option selected disabled>Riscrivi un Pokémon…</option>'}${w.list.map((x, i) =>
+          `<option value="${i}" ${i === w.i ? 'selected' : ''}>${w.done.has(x.id) ? '✅ ' : ''}${dexNo(x.id)} ${esc(x.name)}</option>`).join('')}</select>
+        <div class="toolbar" style="justify-content:center;margin:12px 0 0">
+          <button class="btn ghost" id="wprev">← Precedente</button>
+          <button class="btn ghost" id="wnext">Salta →</button>
+          <button class="btn" id="wclose">Chiudi</button>
+        </div>
+      </div>`;
+    w.panel.querySelector('#wsel').onchange = (e) => goTo(+e.target.value);
+    w.panel.querySelector('#wprev').onclick = () => goTo(w.i - 1);
+    // saltare non cancella lo stato di "già scritto"
+    w.panel.querySelector('#wnext').onclick = () => {
+      w.i = (w.i + 1) % w.list.length;
+      w.msg = 'Avvicina il tag al telefono.';
+      w.kind = '';
+      renderWriter();
+    };
+    w.panel.querySelector('#wclose').onclick = () => { stopWriter(); renderPokemon(w.panel); };
   }
 
   // ---------------- Giocatori ----------------

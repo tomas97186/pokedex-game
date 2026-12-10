@@ -54,7 +54,8 @@ Dopo averle cambiate, esegui `docker compose up -d --build`.
 
 1. Apri `https://tuodominio/admin` e vai su **Pokémon & Tag**.
 2. Premi **Disattiva tutti**, poi attiva solo i Pokémon per cui nascondi un tag. Scrivi o modifica la loro sfida: si salva da sola quando esci dal campo.
-3. Con l'app gratuita **NFC Tools** (Android e iOS) scegli *Scrivi → Aggiungi record → URL/URI*, incolla l'URL del Pokémon (pulsante **Copia URL**) e avvicina il tag.
+3. **Il modo più veloce** (telefono Android con Chrome, sito in HTTPS): premi **Scrivi tag in sequenza** e avvicina un tag dopo l'altro.
+   In alternativa (anche iPhone), con l'app gratuita **NFC Tools** (Android e iOS) scegli *Scrivi → Aggiungi record → URL/URI*, incolla l'URL del Pokémon (pulsante **Copia URL**) e avvicina il tag.
    Con **Esporta CSV** o **Stampa** ottieni l'elenco completo, utile per sapere dove hai messo ogni tag.
 4. Prova un tag con il telefono, poi, prima della festa, vai in **Impostazioni → Azzera partita** per cancellare giocatori e catture di prova.
 
