@@ -1,5 +1,6 @@
 services:
   pokedex:
+    image: ghcr.io/tomas97186/pokedex-game:latest
     build: .
     container_name: pokedex
     restart: unless-stopped

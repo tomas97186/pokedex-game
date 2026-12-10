@@ -25,6 +25,9 @@ cp .env.example .env      # poi modifica PARTY_CODE, ADMIN_PASSWORD, PUBLIC_URL
 docker compose up -d --build
 ```
 
+A ogni push su `main` GitHub pubblica l'immagine `ghcr.io/tomas97186/pokedex-game:latest` (amd64 e arm64).
+Per usarla senza compilare: `docker compose pull && docker compose up -d --no-build`.
+
 Il database SQLite è nel volume `pokedex-data` e resta salvato anche se ricostruisci o riavvii il container.
 
 ### Tunnel Cloudflare
