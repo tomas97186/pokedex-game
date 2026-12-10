@@ -49,13 +49,14 @@
     .more { opacity: .6; font-size: clamp(13px, 1vw, 20px); margin-top: .8vw; text-align: center; }
 
     .feed { display: grid; gap: .7vw; }
-    .feed-row { display: flex; align-items: center; gap: 1vw; background: rgba(255,255,255,.06); border-radius: 1vw; padding: .5vw 1vw; animation: slidein .6s ease both; }
+    .feed-row { display: flex; align-items: center; gap: 1vw; background: rgba(255,255,255,.06); border-radius: 1vw; padding: .5vw 1vw; }
+    .feed-row.new { animation: slidein .6s ease both; }
     .feed-row img { width: 4.4vw; min-width: 44px; height: auto; image-rendering: pixelated; }
     .feed-row .txt { font-size: clamp(14px, 1.3vw, 28px); line-height: 1.25; flex: 1; min-width: 0; }
     .feed-row .txt b { color: #ffcb05; }
     .feed-row .tm { opacity: .5; font-size: clamp(12px, .9vw, 18px); }
     @keyframes slidein { from { opacity: 0; transform: translateX(30px); } }
-    .now-row { background: rgba(255,203,5,.18); border: 2px solid rgba(255,203,5,.5); margin-bottom: 1.4vw; animation: none; }
+    .now-row { background: rgba(255,203,5,.18); border: 2px solid rgba(255,203,5,.5); margin-bottom: 1.4vw; }
     .empty-tv { opacity: .55; font-size: clamp(16px, 1.4vw, 30px); text-align: center; padding: 3vw 1vw; }
 
     /* Popup nuova cattura */
@@ -128,6 +129,8 @@
   const queue = [];
   let showing = false;
   let maxRows = 10;
+  let feedShown = null;     // contenuto attuale di "Ultime catture"
+  let newestCatch = null;   // orario della cattura più recente già mostrata
 
   const q = () => (code ? '?code=' + encodeURIComponent(code) : '');
 
@@ -334,12 +337,18 @@
 
     const feed = document.getElementById('feed');
     const feedMax = Math.max(3, Math.floor((feed.parentElement.clientHeight - 80) / Math.max(window.innerWidth * 0.052, 60)));
-    feed.innerHTML = data.recent.length ? data.recent.slice(0, feedMax).map((c) => `
-      <div class="feed-row">
+    const rows = data.recent.slice(0, feedMax);
+    // si ridisegna solo se l'elenco cambia, altrimenti a ogni aggiornamento ripartirebbero le animazioni
+    const key = JSON.stringify(rows.map((c) => [c.id, c.created_at, c.player_name]));
+    if (key === feedShown) return;
+    feedShown = key;
+    feed.innerHTML = rows.length ? rows.map((c) => `
+      <div class="feed-row ${newestCatch !== null && c.created_at > newestCatch ? 'new' : ''}">
         <img src="${sprite(c.pokemon_id)}" alt="">
         <div class="txt"><b>${esc(c.player_name)}</b> ha catturato ${esc(c.pokemon_name)}</div>
         <div class="tm">${fmtTime(c.created_at)}</div>
       </div>`).join('') : '<div class="empty-tv">Nessuna cattura… per ora!</div>';
+    newestCatch = Math.max(newestCatch || 0, ...rows.map((c) => c.created_at));
   }
 
   function showNext() {
