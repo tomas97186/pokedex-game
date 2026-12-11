@@ -64,6 +64,8 @@
     .join b { display: block; font-size: clamp(16px, 1.6vw, 34px); }
     .join span { opacity: .7; font-size: clamp(12px, 1vw, 20px); overflow-wrap: anywhere; }
     .join > div:last-child { min-width: 0; }
+    .join .party { margin-top: .5vw; font-size: clamp(12px, 1vw, 20px); }
+    .join .party strong { display: block; color: #ffcb05; font-size: clamp(22px, 2.2vw, 46px); letter-spacing: .08em; line-height: 1.1; overflow-wrap: anywhere; }
     .music-btn { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); color: #fff; border-radius: 99px;
                  padding: .6vw 1.2vw; font: inherit; font-size: clamp(14px, 1.2vw, 24px); cursor: pointer; }
     .empty-tv { opacity: .55; font-size: clamp(16px, 1.4vw, 30px); text-align: center; padding: 3vw 1vw; }
@@ -190,7 +192,7 @@
         <div class="panel"><h2>Classifica</h2><div class="lb" id="lb"></div><div class="more" id="more"></div></div>
         <div class="side">
           <div class="panel"><div id="now"></div><h2>Ultime catture</h2><div class="feed" id="feed"></div></div>
-          <div class="panel join"><div id="qr"></div><div><b>Gioca anche tu!</b><span id="qr-url"></span></div></div>
+          <div class="panel join"><div id="qr"></div><div><b>Gioca anche tu!</b><span id="qr-url"></span><div class="party">Codice festa <strong id="party-code"></strong></div></div></div>
         </div>
       </div>
     </div>`;
@@ -330,6 +332,7 @@
   function render(data) {
     syncCeremony(data);
     renderQr(data.url);
+    document.getElementById('party-code').textContent = data.partyCode;
     const duel = data.challenge;
     music.set(data.finished ? null : duel ? 'sfida' : 'classifica', duel ? `${duel.player}/${duel.pokemonId}` : '');
     document.getElementById('k-caught').textContent = data.totals.caught;

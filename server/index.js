@@ -692,7 +692,8 @@ route('GET', '/music/:file', (req, res, { file }) => {
 
 route('GET', '/api/leaderboard', (req, res, _params, url) => {
   if (!canSeeLeaderboard(req, url)) throw new HttpError(401, 'Codice festa richiesto');
-  sendJson(res, 200, { ...leaderboard(), url: baseUrl(req) });
+  // chi arriva fin qui conosce già il codice (o è un admin o un giocatore): la TV lo mostra accanto al QR
+  sendJson(res, 200, { ...leaderboard(), url: baseUrl(req), partyCode: PARTY_CODE });
 });
 
 route('GET', '/api/stream', (req, res, _params, url) => {
