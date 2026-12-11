@@ -19,9 +19,13 @@ const music = (() => {
   let enabled = localStorage.getItem('tvMusic') !== 'off';
   const files = {};
 
-  // MP3 personale, se presente sul server
-  const load = (name) => (files[name] ||= fetch(`/music/${name}.mp3`)
+  // MP3 personale, se presente sul server. Si scarica subito all'apertura della pagina, così è pronto
+  // quando serve: con file pesanti (e dietro il tunnel) il download può richiedere diversi secondi.
+  const downloads = {};
+  const download = (name) => (downloads[name] ||= fetch(`/music/${name}.mp3`)
     .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null));
+  const load = (name) => (files[name] ||= download(name)
     .then((b) => b && ctx.decodeAudioData(b))
     .catch(() => null));
 
@@ -105,6 +109,7 @@ const music = (() => {
     /** Prova a partire da sola (funziona se il browser lo consente), altrimenti al primo clic. */
     init(listener) {
       onChange = listener;
+      Object.keys(THEMES).forEach(download);
       if (enabled) unlock();
       const first = (e) => {
         if (e.target.closest?.('#music') || e.key === 'm') return; // ci pensa toggle()

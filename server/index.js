@@ -683,10 +683,21 @@ route('POST', '/api/challenge/:id/:action', (req, res, { id, action }) => {
 // MP3 personali per la TV: se mancano, la pagina usa i temi sintetizzati
 route('GET', '/music/:file', (req, res, { file }) => {
   if (!['classifica.mp3', 'sfida.mp3'].includes(file)) throw new HttpError(404, 'Not found');
-  fs.readFile(path.join(MUSIC_DIR, file), (err, data) => {
-    if (err) return sendJson(res, 404, { error: 'Not found' });
-    res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache' });
-    res.end(data);
+  const full = path.join(MUSIC_DIR, file);
+  fs.stat(full, (statErr, stat) => {
+    if (statErr) return sendJson(res, 404, { error: 'Not found' });
+    // con l'ETag il browser riusa la copia già scaricata finché il file non cambia
+    const etag = `"${stat.size}-${Math.round(stat.mtimeMs)}"`;
+    const headers = { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache', ETag: etag };
+    if (String(req.headers['if-none-match'] || '').includes(etag)) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    fs.readFile(full, (err, data) => {
+      if (err) return sendJson(res, 404, { error: 'Not found' });
+      res.writeHead(200, { ...headers, 'Content-Length': data.length });
+      res.end(data);
+    });
   });
 });
 
